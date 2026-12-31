@@ -1,0 +1,6 @@
+interface:
+  display_name: "Windows 磁盘整理"
+  short_description: "默认只读检查磁盘占用、重复文件与备份，分级估算空间，授权后再操作"
+  default_prompt: "使用 $windows-disk-audit 只读检查指定的 Windows 磁盘，列出候选路径、风险等级和预计释放空间，等我明确授权。"
+policy:
+  allow_implicit_invocation: true
