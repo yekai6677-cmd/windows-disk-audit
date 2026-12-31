@@ -1,0 +1,45 @@
+name: Attach stable Skill ZIP
+on:
+  release:
+    types: [published, released]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: stable-zip-${{ github.event.release.id || 'latest' }}
+    steps:
+      - name: Attach windows-disk-audit.zip to the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id || 'latest' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh api "repos/$repo/releases/$RELEASE_ID" > release.json
+          jq -e '.draft == false and .prerelease == false' release.json >/dev/null
+          tag=$(jq -r .tag_name release.json)
+          file=windows-disk-audit.zip
+          if jq -e --arg f "$file" '.assets[] | select(.name == $f and .state == "uploaded")' release.json >/dev/null; then
+            echo "$file already present on $tag"
+            exit 0
+          fi
+          id=$(jq -r --arg f "windows-disk-audit-$tag.zip" '.assets[] | select(.name == $f and .state == "uploaded") | .id' release.json)
+          if [[ -n "$id" ]]; then
+            gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" > "$file"
+          else
+            git init -q
+            git fetch -q --depth=1 --no-tags "https://github.com/$repo.git" "refs/tags/$tag"
+            git archive --format=zip --prefix=windows-disk-audit/ -o "$file" FETCH_HEAD -- \
+              SKILL.md README.md agents/openai.yaml scripts/scan.py
+          fi
+          unzip -tq "$file"
+          unzip -p "$file" windows-disk-audit/SKILL.md > /dev/null
+          sha256sum "$file"
+          gh release upload "$tag" "$file" --repo "$repo"
