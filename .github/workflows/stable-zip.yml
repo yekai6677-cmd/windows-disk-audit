@@ -37,9 +37,10 @@ jobs:
             git init -q
             git fetch -q --depth=1 --no-tags "https://github.com/$repo.git" "refs/tags/$tag"
             git archive --format=zip --prefix=windows-disk-audit/ -o "$file" FETCH_HEAD -- \
-              SKILL.md README.md agents/openai.yaml scripts/scan.py
+              SKILL.md README.md agents/openai.yaml scripts/scan.py scripts/validate.py
           fi
           unzip -tq "$file"
           unzip -p "$file" windows-disk-audit/SKILL.md > /dev/null
+          unzip -p "$file" windows-disk-audit/scripts/validate.py > /dev/null
           sha256sum "$file"
           gh release upload "$tag" "$file" --repo "$repo"
