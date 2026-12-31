@@ -1,12 +1,21 @@
 # Windows 磁盘整理 · windows-disk-audit
 
-一个用于 Windows 本地磁盘的 Codex Skill。它先查明空间被哪些文件占用，再列出值得处理的项目、风险和预计收益，方便你逐项决定。
+[![最新正式版](https://img.shields.io/github/v/release/yekai6677-cmd/windows-disk-audit)](https://github.com/yekai6677-cmd/windows-disk-audit/releases/latest)
 
-**默认只读。** 每个新任务先出清单。只有你明确批准本轮清单中的具体操作后，Codex 才可以执行清理或迁移。安装、自动匹配和手动调用都不会授予删除权限。
+**[下载 Skill 安装包 ZIP（v1.0.0）](https://github.com/yekai6677-cmd/windows-disk-audit/releases/download/v1.0.0/windows-disk-audit-v1.0.0.zip)** · [最新版本说明与校验值](https://github.com/yekai6677-cmd/windows-disk-audit/releases/latest) · [使用示例](#使用示例)
 
-安装后可以先试一句：
+这是一个用于 Windows 的 Codex Skill，帮助你查找大文件和重复副本、评估清理风险与可释放空间。**默认只读**，清理和迁移都需要你明确批准本轮清单中的具体操作。
 
-> 帮我检查 D 盘的空间占用，按预计收益列出清理候选、风险和需要保留的文件。只做检查。
+## 快速安装（无需 Git）
+
+1. **下载并解压**。下载上方 ZIP，右键选择“全部解压”，找到直接包含 `SKILL.md` 的 `windows-disk-audit` 文件夹。
+2. **放入技能目录**。在文件资源管理器地址栏输入 `%USERPROFILE%\.agents\skills`。若目录不存在，先在用户主目录下依次创建 `.agents` 和 `skills`。把整个 `windows-disk-audit` 文件夹复制进去。已有同名目录时，请先检查本地改动，避免直接覆盖。
+3. **检查安装位置**。应能打开 `%USERPROFILE%\.agents\skills\windows-disk-audit\SKILL.md`。如果只想在一个项目中使用，改放到该项目根目录的 `.agents\skills\` 下，两种位置选一处即可。
+4. **验证调用**。在能访问本地 Windows 文件的 Codex 中新建对话，输入下面的请求。若未识别，检查是否多套了一层文件夹，再重启 Codex。
+
+> $windows-disk-audit 只读检查 C 盘，列出占用最大的目录、清理风险和预计可释放空间。不要清理或迁移。
+
+也可以直接说“帮我看看 C 盘有哪些文件可以清理”，由 Codex 自动匹配。使用随附的扫描脚本需要 Python 3.9 或更高版本，没有 Python 时可用 PowerShell 进行只读统计。详见 [Codex 官方 Skills 文档](https://developers.openai.com/codex/skills/)。
 
 ## 功能与边界
 
@@ -21,11 +30,9 @@
 
 [SKILL.md](SKILL.md) 定义 Codex 的判断和操作流程。[扫描脚本](scripts/scan.py) 只读取文件系统元数据并输出 JSON。哈希比对、归档核验、风险判断及获准后的操作由 Codex 根据任务另行完成。单独运行扫描脚本不会删除文件，也不会自动生成完整风险报告。
 
-## 安装
+## 使用 Git 安装（可选）
 
-需要能够访问本地 Windows 文件的 Codex 环境。使用下方命令需要 Git，运行随附脚本需要 Python 3.9 或更高版本，仅使用标准库。没有 Python 时，Codex 可用 PowerShell 进行只读统计。
-
-### 方法一：使用 PowerShell 和 Git
+如果已按上方 ZIP 教程安装，无需重复操作。此方法需要 Git，默认获取仓库当前分支的代码。
 
 1. 在本仓库页面选择 **Code → HTTPS**，复制克隆地址。
 2. 打开 PowerShell，选择安装范围。以下命令默认安装到当前用户的技能目录。若只想在一个项目中使用，先进入项目根目录，把第一行的 `$HOME` 换成 `$PWD.Path`。
@@ -41,25 +48,6 @@ git clone -- $url $dest
 if ($LASTEXITCODE -ne 0) { throw '克隆失败，请检查地址和网络。' }
 Get-Item -LiteralPath (Join-Path $dest 'SKILL.md')
 ```
-
-### 方法二：下载 ZIP
-
-从 **Code → Download ZIP** 下载并解压。将直接包含 `SKILL.md` 的文件夹改名为 `windows-disk-audit`，放入用户目录 `$HOME\.agents\skills\` 或项目根目录下的 `.agents\skills\`。两种范围选一个即可，避免重复加载。
-
-确认安装层级如下，尤其注意不要多套一层解压目录。
-
-```text
-.agents/skills/windows-disk-audit/
-├── SKILL.md
-├── agents/
-│   └── openai.yaml
-└── scripts/
-    └── scan.py
-```
-
-### 验证安装
-
-新建对话，输入 `$windows-disk-audit` 查看是否能选中。若采用项目安装，请在对应项目内测试。未出现时检查目录层级、文件名与技能是否被禁用，再重启 Codex。安装位置及调用策略见 [Codex 官方 Skills 文档](https://developers.openai.com/codex/skills/)。
 
 ## 自动和手动调用
 
