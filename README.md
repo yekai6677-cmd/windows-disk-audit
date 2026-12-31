@@ -2,7 +2,7 @@
 
 [![最新正式版](https://img.shields.io/github/v/release/yekai6677-cmd/windows-disk-audit)](https://github.com/yekai6677-cmd/windows-disk-audit/releases/latest)
 
-**[下载 Skill 安装包 ZIP（v1.0.0）](https://github.com/yekai6677-cmd/windows-disk-audit/releases/download/v1.0.0/windows-disk-audit-v1.0.0.zip)** · [最新版本说明与校验值](https://github.com/yekai6677-cmd/windows-disk-audit/releases/latest) · [使用示例](#使用示例)
+**[下载最新正式版 ZIP](https://github.com/yekai6677-cmd/windows-disk-audit/releases/latest/download/windows-disk-audit.zip)** · [最新正式版说明](https://github.com/yekai6677-cmd/windows-disk-audit/releases/latest) · [使用示例](#使用示例)
 
 这是一个用于 Windows 的 Codex Skill，帮助你查找大文件和重复副本、评估清理风险与可释放空间。**默认只读**，清理和迁移都需要你明确批准本轮清单中的具体操作。
 
