@@ -12,21 +12,29 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   test:
-    name: Windows CLI · 50 tests
+    name: Windows Python ${{ matrix.python }} · 80 tests
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.12']
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
       - name: Simulate a regression on the disposable runner
         if: github.event_name == 'workflow_dispatch' && inputs.simulate_failure
         shell: python
@@ -34,12 +42,12 @@ jobs:
           from pathlib import Path
           p = Path("scripts/validate.py")
           p.write_bytes(p.read_bytes().replace(b"READ_ONLY_OK", b"UNEXPECTED_STATUS"))
-      - name: Require all 50 tests
+      - name: Require all 80 tests
         shell: pwsh
         run: |
-          $result = python -B -X utf8 tests/test_validate.py
-          if ($LASTEXITCODE -ne 0 -or $result -cne 'PASS 50/50' -or !$result) {
-            throw 'All 50 checks must pass before packaging'
+          $result = python -B -X utf8 tests/run_all.py
+          if ($LASTEXITCODE -ne 0 -or $result -cne 'PASS 80/80' -or !$result) {
+            throw 'All 80 checks must pass before packaging'
           }
           $result
 
@@ -50,20 +58,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Package the tested commit
         run: |
           set -euo pipefail
-          git archive --format=zip --prefix=windows-disk-audit/ -o windows-disk-audit.zip "$GITHUB_SHA" -- \
-            SKILL.md README.md agents/openai.yaml scripts/scan.py scripts/validate.py
+          files=(SKILL.md README.md agents/openai.yaml scripts/scan.py scripts/validate.py)
+          diff -u <(git ls-files -- 'scripts/*.py' | sort) <(printf '%s\n' "${files[@]}" | grep '^scripts/' | sort)
+          git archive --format=zip --prefix=windows-disk-audit/ -o windows-disk-audit.zip "$GITHUB_SHA" -- "${files[@]}"
           unzip -tq windows-disk-audit.zip
-          for file in SKILL.md README.md agents/openai.yaml scripts/scan.py scripts/validate.py; do
+          for file in "${files[@]}"; do
             unzip -p windows-disk-audit.zip "windows-disk-audit/$file" | cmp - "$file"
           done
           sha256sum windows-disk-audit.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-zip
           path: windows-disk-audit.zip
@@ -79,10 +88,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: verified-zip
       - name: Publish the verified ZIP
@@ -100,6 +109,10 @@ jobs:
           else
             echo "Windows 磁盘整理 $tag" > notes.md
           fi
-          printf '\n\nWindows 自动测试 50/50 通过。安装包 SHA-256 为 `%s`。\n' "$hash" >> notes.md
-          gh release create "$tag" windows-disk-audit.zip --repo "$GITHUB_REPOSITORY" \
+          printf '\n\nWindows 自动测试 80/80 通过。安装包 SHA-256 为 `%s`。\n' "$hash" >> notes.md
+          gh release create "$tag" windows-disk-audit.zip --draft --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Windows 磁盘整理 $tag" --notes-file notes.md
+          mkdir -p verify
+          gh release download "$tag" --pattern windows-disk-audit.zip --dir verify
+          cmp windows-disk-audit.zip verify/windows-disk-audit.zip
+          gh release edit "$tag" --draft=false --latest

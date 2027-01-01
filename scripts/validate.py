@@ -21,8 +21,17 @@ def cells(line, number):
     require(line.startswith("|") and line.endswith("|") and line.count("|") == 9,
             f"第 {number} 行必须有八格及首尾竖线")
     parts = [s.strip() for s in line[1:-1].split("|")]
-    require(not any(s.endswith("\\") for s in parts), "请勿转义列分隔符")
+    require(r"\|" not in line, "请勿转义列分隔符")
     return parts
+
+
+ACTIONS = ("永久删除", "移入回收站", "清理", "复制", "迁移", "归档", "恢复")
+
+
+def plain(value):
+    # Accept emphasis around the leading verb or the complete field only.
+    text = html.unescape(value).strip()
+    return re.sub(r"^(\*\*|__)(.+?)\1", r"\2", text, count=1)
 
 
 def validate(table):
@@ -43,20 +52,30 @@ def validate(table):
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", key) and key.lower() not in ids,
                 f"第 {number} 行编号无效或重复")
         ids.add(key.lower())
-        require(row[2] in ("低", "中", "高", "极高"), f"第 {number} 行风险等级错误")
-        if row[2] != "极高" and re.match(r"^(?:永久删除|移入回收站|清理|复制|迁移|归档|恢复)", row[5]) and not any(row[i].startswith("未知") for i in (4, 6)):
-            eligible.add(key.lower())
+        risk, action = plain(row[2]), plain(row[5])
+        require(risk in ("低", "中", "高", "极高"), f"第 {number} 行风险等级错误")
+        require(action.startswith(ACTIONS + ("保留", "跳过")), f"第 {number} 行操作动词错误")
+        known = True
         for index in (4, 6):
             value = row[index]
+            if re.fullmatch(r"未知（[^（）\s]+）", value):
+                known = False
+                continue
             if index == 6:
                 value = value.removeprefix("-")
-            require(SIZE.fullmatch(value) or re.fullmatch(r"未知（[^（）\s]+）", value),
-                    f"第 {number} 行「{FIELDS[index]}」须填数值和单位或未知（原因）")
+            require(SIZE.fullmatch(value), f"第 {number} 行「{FIELDS[index]}」须填数值和单位或未知（原因）")
+        if known and risk != "极高" and action.startswith(ACTIONS):
+            eligible.add(key.lower())
     return eligible, hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, f"BLOCKED: {message}\n")
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--request", nargs="+", metavar="ID")
     parser.add_argument("--preflight", metavar="RECEIPT")
     parser.add_argument("--approved", nargs="+", metavar="ID")
@@ -64,10 +83,10 @@ def main():
     try:
         table = sys.stdin.buffer.read().decode("utf-8-sig")
         ids, fingerprint = validate(table)
-        require(not (args.request and (args.preflight or args.approved)), "请求与执行复核必须分开")
+        require(not (args.request and (args.preflight is not None or args.approved)), "请求与执行复核必须分开")
         selected = [x.lower() for x in (args.request or args.approved or [])]
         require(set(selected) <= ids and len(selected) == len(set(selected)), "编号不存在、重复或不可执行")
-        if args.preflight or args.approved:
+        if args.preflight is not None or args.approved:
             receipt, _, scope = (args.preflight or "").partition(":")
             requested = scope.split(",")
             expected = hashlib.sha256((fingerprint + ":" + scope).encode()).hexdigest()
