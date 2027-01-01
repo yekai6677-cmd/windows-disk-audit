@@ -1,46 +1,105 @@
-name: Attach stable Skill ZIP
+name: Test and release
 on:
-  release:
-    types: [published, released]
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: '仅在临时运行器中制造一次失败，验证打包拦截'
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  attach:
-    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+  test:
+    name: Windows CLI · 50 tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Simulate a regression on the disposable runner
+        if: github.event_name == 'workflow_dispatch' && inputs.simulate_failure
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("scripts/validate.py")
+          p.write_bytes(p.read_bytes().replace(b"READ_ONLY_OK", b"UNEXPECTED_STATUS"))
+      - name: Require all 50 tests
+        shell: pwsh
+        run: |
+          $result = python -B -X utf8 tests/test_validate.py
+          if ($LASTEXITCODE -ne 0 -or $result -cne 'PASS 50/50' -or !$result) {
+            throw 'All 50 checks must pass before packaging'
+          }
+          $result
+
+  package:
+    name: Build and verify ZIP
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency: stable-zip-${{ github.event.release.id || 'latest' }}
     steps:
-      - name: Attach windows-disk-audit.zip to the stable release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ github.event.release.id || 'latest' }}
-        shell: bash
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package the tested commit
         run: |
           set -euo pipefail
-          repo="$GITHUB_REPOSITORY"
-          gh api "repos/$repo/releases/$RELEASE_ID" > release.json
-          jq -e '.draft == false and .prerelease == false' release.json >/dev/null
-          tag=$(jq -r .tag_name release.json)
-          file=windows-disk-audit.zip
-          if jq -e --arg f "$file" '.assets[] | select(.name == $f and .state == "uploaded")' release.json >/dev/null; then
-            echo "$file already present on $tag"
-            exit 0
-          fi
-          id=$(jq -r --arg f "windows-disk-audit-$tag.zip" '.assets[] | select(.name == $f and .state == "uploaded") | .id' release.json)
-          if [[ -n "$id" ]]; then
-            gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" > "$file"
+          git archive --format=zip --prefix=windows-disk-audit/ -o windows-disk-audit.zip "$GITHUB_SHA" -- \
+            SKILL.md README.md agents/openai.yaml scripts/scan.py scripts/validate.py
+          unzip -tq windows-disk-audit.zip
+          for file in SKILL.md README.md agents/openai.yaml scripts/scan.py scripts/validate.py; do
+            unzip -p windows-disk-audit.zip "windows-disk-audit/$file" | cmp - "$file"
+          done
+          sha256sum windows-disk-audit.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-zip
+          path: windows-disk-audit.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish stable release
+    needs: [test, package]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-zip
+      - name: Publish the verified ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          unzip -tq windows-disk-audit.zip
+          hash=$(sha256sum windows-disk-audit.zip | cut -d' ' -f1)
+          if [[ -f "releases/$tag.md" ]]; then
+            cat "releases/$tag.md" > notes.md
           else
-            git init -q
-            git fetch -q --depth=1 --no-tags "https://github.com/$repo.git" "refs/tags/$tag"
-            git archive --format=zip --prefix=windows-disk-audit/ -o "$file" FETCH_HEAD -- \
-              SKILL.md README.md agents/openai.yaml scripts/scan.py scripts/validate.py
+            echo "Windows 磁盘整理 $tag" > notes.md
           fi
-          unzip -tq "$file"
-          unzip -p "$file" windows-disk-audit/SKILL.md > /dev/null
-          unzip -p "$file" windows-disk-audit/scripts/validate.py > /dev/null
-          sha256sum "$file"
-          gh release upload "$tag" "$file" --repo "$repo"
+          printf '\n\nWindows 自动测试 50/50 通过。安装包 SHA-256 为 `%s`。\n' "$hash" >> notes.md
+          gh release create "$tag" windows-disk-audit.zip --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Windows 磁盘整理 $tag" --notes-file notes.md
